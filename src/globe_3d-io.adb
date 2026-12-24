@@ -457,6 +457,9 @@ package body GLOBE_3D.IO is
       when Zip.Entry_name_not_found =>
         raise;
       when e : others =>
+        if Is_Open (fobj) then
+          Close (fobj);
+        end if;
         Raise_Exception
           (Exception_Identity (e),
            Exception_Message (e) & " on reading " & description & ": " & name_ext);

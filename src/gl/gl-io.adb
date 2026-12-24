@@ -280,7 +280,9 @@ package body GL.IO is
     return the_Image;
   exception
     when e : others =>
-      Close (f);
+      if Is_Open (f) then
+        Close (f);
+      end if;
       Raise_Exception (Exception_Identity (e), "file name:" & file_name);
       return the_Image;
   end Load;
@@ -302,7 +304,9 @@ package body GL.IO is
     Close (f);
   exception
     when e : others =>
-      Close (f);
+      if Is_Open (f) then
+        Close (f);
+      end if;
       Raise_Exception (Exception_Identity (e), "file name:" & file_name);
   end Load;
 
@@ -431,7 +435,7 @@ package body GL.IO is
     --  but has no type safety (cf GNAT Docs)
     pragma No_Strict_Aliasing (loc_intPtr); -- recommended by GNAT 2005+
   begin
-    --  Größe des Viewports abfragen --> Spätere Bildgrößenangaben
+    --  Groesse des Viewports abfragen --> Spaetere Bildgroessenangaben
     GL.GetIntegerv (GL.VIEWPORT, GL.intPointer (Cvt (frame_viewport (0)'Address)));
 
     --  Initialisieren der Daten des Headers
@@ -453,11 +457,11 @@ package body GL.IO is
         (4 * Integer (Float'Ceiling (Float (FileInfo.biWidth) * 3.0 / 4.0)) *
          Integer (FileInfo.biHeight));
 
-    --  Größenangabe auch in den Header übernehmen
+    --  Groessenangabe auch in den Header uebernehmen
     FileHeader.bfSize := FileHeader.bfOffBits + FileInfo.biSizeImage;
 
-    --  Und den ganzen Müll in die Datei schieben ;-)
-    --  Moderne Leute nehmen dafür auch Streams ...
+    --  Und den ganzen Muell in die Datei schieben ;-)
+    --  Moderne Leute nehmen dafuer auch Streams ...
     Create (f, Out_File, name);
     declare
       procedure Write_Intel is new Write_Intel_x86_number (U16, Stream (f));
@@ -491,7 +495,9 @@ package body GL.IO is
       Close (f);
     exception
       when others =>
-        Close (f);
+        if Is_Open (f) then
+          Close (f);
+        end if;
         raise;
     end;
   end Screenshot;

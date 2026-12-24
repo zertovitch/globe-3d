@@ -74,6 +74,9 @@ package body GLOBE_3D.Textures is
         when Zip.Entry_name_not_found =>
           null;  --  Nothing bad, item just not found.
         when e : others =>
+          if Is_Open (ftex) then
+            Close (ftex);
+          end if;
           Raise_Exception
             (Exception_Identity (e),
              Exception_Message (e) & " on texture: " & tex_name_ext);
