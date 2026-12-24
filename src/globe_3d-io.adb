@@ -447,23 +447,27 @@ package body GLOBE_3D.IO is
 
     procedure Try (zif : in out Zip.Zip_Info; name : String) is
       use UnZip.Streams;
-      fobj : Zipped_File_Type;
+      f : Zipped_File_Type;
     begin
       Load_if_needed (zif, name);
-      Open (fobj, zif, name_ext);
-      Reader (Ada.Streams.Stream_IO.Stream_Access (Stream (fobj)), a);
-      Close (fobj);
+      Open (f, zif, name_ext);
+      Reader (Ada.Streams.Stream_IO.Stream_Access (Stream (f)), a);
+      Close (f);
     exception
       when Zip.Entry_name_not_found =>
+        if Is_Open (f) then
+          Close (f);
+        end if;
         raise;
       when e : others =>
-        if Is_Open (fobj) then
-          Close (fobj);
+        if Is_Open (f) then
+          Close (f);
         end if;
         Raise_Exception
           (Exception_Identity (e),
            Exception_Message (e) & " on reading " & description & ": " & name_ext);
     end Try;
+
   begin
     begin
       Try (zif_level, S (level_data_name));
@@ -486,8 +490,7 @@ package body GLOBE_3D.IO is
       (Anything    => p_Object_3D,
        extension   => object_extension,
        description => "object",
-       Reader      => Read
-    );
+       Reader      => Read);
 
   procedure Load (name_in_resource : String; o : out p_Object_3D)
   renames Load_Internal;

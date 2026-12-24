@@ -60,28 +60,33 @@ package body GLOBE_3D.Textures is
 
     procedure Try_archive (zif : in out Zip.Zip_Info; name : String) is
       use UnZip.Streams;
-      ftex : Zipped_File_Type;
+      f : Zipped_File_Type;
+
       procedure Try_image_type (tex_name_ext : String) is
         use Ada.Exceptions;
       begin
-        Open (ftex, zif, tex_name_ext);
+        Open (f, zif, tex_name_ext);
         GL.IO.Load
-          (Ada.Streams.Stream_IO.Stream_Access (Stream (ftex)),
+          (Ada.Streams.Stream_IO.Stream_Access (Stream (f)),
            Image_ID'Pos (id) + 1, blending_hint);
-        Close (ftex);
+        Close (f);
         found := True;
       exception
         when Zip.Entry_name_not_found =>
-          null;  --  Nothing bad, item just not found.
+          --  Nothing bad, item just not found (may retry with another image format extension).
+          if Is_Open (f) then
+            Close (f);
+          end if;
         when e : others =>
-          if Is_Open (ftex) then
-            Close (ftex);
+          if Is_Open (f) then
+            Close (f);
           end if;
           Raise_Exception
             (Exception_Identity (e),
              Exception_Message (e) & " on texture: " & tex_name_ext);
       end Try_image_type;
-    begin -- Try_archive
+
+    begin  --  Try_archive
       Load_if_needed (zif, name);
       Try_image_type (tex_name & ".TGA");
       if found then
