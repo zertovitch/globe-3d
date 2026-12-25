@@ -9,14 +9,14 @@
 --
 --  Library for manipulating archive files in the Zip format
 --
---  Pure Ada 2005+ code, 100% portable: OS-, CPU- and compiler- independent.
+--  Pure Ada 2012+ code, 100% portable: OS-, CPU- and compiler- independent.
 --
 --  Version / date / download info: see the version, reference, web strings
 --   defined at the end of the public part of this package.
 
 --  Legal licensing note:
 
---  Copyright (c) 1999 .. 2024 Gautier de Montmollin
+--  Copyright (c) 1999 .. 2026 Gautier de Montmollin
 --  SWITZERLAND
 
 --  Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -84,7 +84,8 @@ package Zip is
 
   Archive_corrupted,
   Archive_open_error,
-  Duplicate_name : exception;
+  Duplicate_name,
+  Zip_Slip_Attempt : exception;
 
   Zip_file_open_error : exception renames Archive_open_error;  --  Archive is not always a file!
   pragma Obsolescent (Zip_file_open_error, "Better use the name: Archive_open_error");
@@ -113,25 +114,25 @@ package Zip is
 
   ---------
 
-  --  Compression "methods" - actually, *formats* - in the "official" PKWARE Zip format.
+  --  Compression formats - called "methods" in the "official" PKWARE Zip archive documentation.
   --  Details in appnote.txt, part V.J
   --
   --     C : supported by Zip-Ada for compressing
   --     D : supported by Zip-Ada for decompressing
 
-  type PKZip_method is
-    (store,       --  C, D
-     shrink,      --  C, D
-     reduce_1,    --  C, D
-     reduce_2,    --  C, D
-     reduce_3,    --  C, D
-     reduce_4,    --  C, D
-     implode,     --     D
+  type PKZip_Format is
+    (store,        --  C, D
+     shrink_fmt,   --  C, D
+     reduce_1,     --  C, D
+     reduce_2,     --  C, D
+     reduce_3,     --  C, D
+     reduce_4,     --  C, D
+     implode,      --     D
      tokenize,
-     deflate,     --  C, D
-     deflate_e,   --     D  -  "Enhanced deflate" or "Deflate64"
-     bzip2_meth,  --  C, D
-     lzma_meth,   --  C, D
+     deflate,      --  C, D
+     deflate_64,   --     D  -  "Enhanced deflate" or "Deflate64"
+     bzip2_fmt,    --  C, D
+     lzma_fmt,     --  C, D
      zstandard,
      mp3_recomp,
      xz_recomp,
@@ -140,14 +141,27 @@ package Zip is
      ppmd,
      unknown);
 
-  subtype Reduce_Format is PKZip_method range reduce_1 .. reduce_4;
+  subtype PKZip_Method is PKZip_Format;
+  pragma Obsolescent (PKZip_Method, "Better use the name: PKZip_Format");
+
+  subtype Reduce_Format is PKZip_Format range reduce_1 .. reduce_4;
+
+  function Supported_for_Decompression (f : PKZip_Format) return Boolean;
 
   --  Return a String image, nicer than the 'Image attribute.
-  function Image (m : PKZip_method) return String;
+  function Image (m : PKZip_Format) return String;
 
-  --  Technical: translates the method code as set in zip archives
-  function Method_from_Code (x : Interfaces.Unsigned_16) return PKZip_method;
-  function Method_from_Code (x : Natural) return PKZip_method;
+  --  Technical: translates the format ("method") code as set in zip archives
+  function Format_from_Code (x : Interfaces.Unsigned_16) return PKZip_Format;
+  function Format_from_Code (x : Natural) return PKZip_Format;
+
+  function Method_from_Code (x : Interfaces.Unsigned_16) return PKZip_Format renames
+    Format_from_Code;
+  pragma Obsolescent (Method_from_Code, "Better use the name: Format_from_Code");
+
+  function Method_from_Code (x : Natural) return PKZip_Format renames
+    Format_from_Code;
+  pragma Obsolescent (Method_from_Code, "Better use the name: Format_from_Code");
 
   --  Internal time definition
   subtype Time is Zip_Streams.Time;
@@ -166,7 +180,7 @@ package Zip is
 
   type Zip_Name_Encoding is (IBM_437, UTF_8);
 
-  --  Traverse a whole Zip_info directory in sorted order, giving the
+  --  Traverse a whole Zip_Info directory in sorted order, giving the
   --  name for each entry to an user-defined "Action" procedure.
   --  Concretely, you can process a whole Zip file that way, by extracting data
   --  with Extract, or open a reader stream with UnZip.Streams.
@@ -195,13 +209,13 @@ package Zip is
        uncomp_size      : Zip_64_Data_Size_Type;
        crc_32           : Interfaces.Unsigned_32;
        date_time        : Time;
-       method           : PKZip_method;
+       method           : PKZip_Format;
        name_encoding    : Zip_Name_Encoding;
        read_only        : Boolean;
        encrypted_2_x    : Boolean;  --  PKZip 2.x encryption
        user_code        : in out Integer);
   --
-  procedure Traverse_verbose (z : Zip_Info);
+  procedure Traverse_Verbose (z : Zip_Info);
 
   --  Academic: see how well the name tree is balanced
   procedure Tree_Stat
@@ -235,7 +249,7 @@ package Zip is
      uncomp_size    :    out Zip_64_Data_Size_Type;
      crc_32         :    out Interfaces.Unsigned_32);
 
-  --  Find offset of a certain compressed file in a pre-loaded Zip_info data
+  --  Find offset of a certain compressed file in a pre-loaded Zip_Info data
 
   procedure Find_Offset
     (info           : in     Zip_Info;
@@ -246,7 +260,7 @@ package Zip is
      uncomp_size    :    out Zip_64_Data_Size_Type;
      crc_32         :    out Interfaces.Unsigned_32);
 
-  --  Find offset of a certain compressed file in a pre-loaded Zip_info data.
+  --  Find offset of a certain compressed file in a pre-loaded Zip_Info data.
   --  This version scans the whole catalogue and returns the index of the first
   --  entry with a matching name, ignoring directory information.
   --  For instance, if the Zip archive contains "zip-ada/zip_lib/zip.ads",
@@ -377,8 +391,8 @@ package Zip is
   --  Information about this package - e.g., for an "about" box  --
   -----------------------------------------------------------------
 
-  version   : constant String := "60";
-  reference : constant String := "17-Nov-2024";
+  version   : constant String := "63, preview 1";
+  reference : constant String := "23-Dec-2026";
   --  Hopefully the latest version can be acquired from one of those URLs:
   web       : constant String := "https://unzip-ada.sourceforge.io/";
   web2      : constant String := "https://sourceforge.net/projects/unzip-ada/";
@@ -391,7 +405,7 @@ package Zip is
 
 private
 
-  --  Zip_info, 23.VI.1999.
+  --  Zip_Info, 23.VI.1999.
   --
   --  The PKZIP central directory is coded here as a binary tree
   --  to allow a fast retrieval of the searched offset in zip file.
@@ -428,7 +442,7 @@ private
     uncomp_size      : Zip_64_Data_Size_Type;
     crc_32           : Interfaces.Unsigned_32;
     date_time        : Time;
-    method           : PKZip_method;
+    method           : PKZip_Format;
     name_encoding    : Zip_Name_Encoding;
     read_only        : Boolean;  --  TBD: attributes of most supported systems
     encrypted_2_x    : Boolean;
@@ -439,7 +453,7 @@ private
 
   type p_String is access String;
 
-  type Zip_info is new Ada.Finalization.Controlled with record
+  type Zip_Info is new Ada.Finalization.Controlled with record
     loaded             : Boolean := False;
     case_sensitive     : Boolean;
     zip_file_name      : p_String;                            --  a file name...
@@ -452,9 +466,10 @@ private
   end record;
 
   --  After a copy, need to clone a few things.
-  overriding procedure Adjust   (info : in out Zip_info);
+  overriding procedure Adjust   (info : in out Zip_Info);
+
   --  Free heap-allocated memory.
-  overriding procedure Finalize (info : in out Zip_info);
+  overriding procedure Finalize (info : in out Zip_Info);
 
   --  System.Word_Size: 13.3(8): A word is the largest amount of storage
   --  that can be conveniently and efficiently manipulated by the hardware,
@@ -484,7 +499,7 @@ private
     implode_code      : constant :=  6;
     tokenize_code     : constant :=  7;
     deflate_code      : constant :=  8;
-    deflate_e_code    : constant :=  9;
+    deflate_64_code   : constant :=  9;
     bzip2_code        : constant := 12;
     lzma_code         : constant := 14;
     zstandard_code    : constant := 93;

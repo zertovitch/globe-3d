@@ -4,7 +4,7 @@
 
 --  Legal licensing note:
 
---  Copyright (c) 2007 .. 2024 Gautier de Montmollin
+--  Copyright (c) 2007 .. 2026 Gautier de Montmollin
 --  SWITZERLAND
 
 --  Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -28,7 +28,7 @@
 --  NB: this is the MIT License, as found on the site
 --  http://www.opensource.org/licenses/mit-license.php
 
-with Zip.CRC_Crypto, UnZip.Decompress.Huffman, BZip2.Decoding, LZMA.Decoding;
+with Zip.CRC_Crypto, UnZip.Decompress.Huffman, BZip2.Decoding, LZMA.Decoding, PPMd8.Decoding, Shrink;
 
 with Ada.Exceptions, Ada.Streams.Stream_IO, Ada.Text_IO, Interfaces;
 
@@ -38,7 +38,7 @@ package body UnZip.Decompress is
     (zip_file                   : in out Zip_Streams.Root_Zipstream_Type'Class;
      --  zip_file must be open and its index is meant
      --  to point to the beginning of compressed data
-     format                     : in     Zip.PKZip_method;
+     format                     : in     Zip.PKZip_Format;
      write_mode                 : in     Write_Mode_Type;
      output_file_name           : in     String;  --  relevant only if mode = write_to_file
      output_memory_access       :    out p_Stream_Element_Array;  -- \ = write_to_memory
@@ -145,10 +145,11 @@ package body UnZip.Decompress is
       subtype Reduction_factor is Integer range 1 .. 4;
       procedure Unreduce (factor : Reduction_factor);
       procedure Explode (literal_tree, slide_8_KB : Boolean);
-      deflate_e_mode : Boolean := False;
+      deflate_64_mode : Boolean := False;
       procedure Inflate;
       procedure Bunzip2;      --  Nov-2009
       procedure LZMA_Decode;  --  Jun-2014
+      procedure PPMd_Decode;  --  Dec-2026
     end UnZ_Meth;
 
     procedure Process_feedback (new_bytes : Zip.Zip_64_Data_Size_Type) is
@@ -534,10 +535,8 @@ package body UnZip.Decompress is
 
       --  Original in Pascal written by Christian Ghisler.
 
-      Initial_Code_Size : constant := 9;
-      Maximum_Code_Size : constant := 13;
-      Max_Code          : constant := 2 ** Maximum_Code_Size;
-      Max_Stack         : constant := 2 ** Maximum_Code_Size;
+      Max_Code  : constant := 2 ** Shrink.maximum_code_bit_size;
+      Max_Stack : constant := 2 ** Shrink.maximum_code_bit_size;
 
       --  Rest of slide=write buffer =766 bytes
 
@@ -594,22 +593,22 @@ package body UnZip.Decompress is
 
         Last_Incode     : Integer;
         Last_Outcode    : Zip.Byte;
-        Code_Size       : Integer := Initial_Code_Size;  --  Actual code size [9 .. 13]
+        Code_Size       : Integer := Shrink.minimum_code_bit_size;  --  Actual code size [9 .. 13]
         Actual_Max_Code : Integer;  --  Max code to be searched for leaf nodes
-        First_Entry     : constant := 257;
-        Previous_Code   : array (First_Entry .. Max_Code) of Integer;
-        Stored_Literal  : array (First_Entry .. Max_Code) of Zip.Byte;
+        Previous_Code   : array (Shrink.first_entry .. Max_Code) of Integer;
+        Stored_Literal  : array (Shrink.first_entry .. Max_Code) of Zip.Byte;
 
         procedure Clear_Leaf_Nodes is
-          Is_Leaf : array (First_Entry .. Max_Code) of Boolean := (others => True);
+          Is_Leaf : array (Shrink.first_entry .. Max_Code) of Boolean := (others => True);
           Pc : Integer;  --  Previous code
         begin
-          if full_trace then
+          if some_trace then
             Ada.Text_IO.Put ("[Clear leaf nodes @ pos" &
               Zip.Zip_64_Data_Size_Type'Image (UnZ_Glob.uncompsize - S) &
-              "; old Next_Free =" & Integer'Image (Next_Free));
+              "; old Next_Free =" & Next_Free'Image);
           end if;
-          for I in First_Entry .. Actual_Max_Code loop
+
+          for I in Shrink.first_entry .. Actual_Max_Code loop
             Pc := Previous_Code (I);
             if  Pc > 256 then
               --  Pc is in a tree as well
@@ -618,13 +617,13 @@ package body UnZip.Decompress is
           end loop;
 
           --  Build new free list
-          Pc := -1;
-          Next_Free := -1;
-          for I in First_Entry .. Actual_Max_Code loop
+          Pc := Shrink.unused;
+          Next_Free := Shrink.unused;
+          for I in Shrink.first_entry .. Actual_Max_Code loop
             --  Either free before, or marked now as leaf
             if Previous_Code (I) < 0 or Is_Leaf (I) then
               --  Link last item to this item
-              if Pc = -1 then
+              if Pc = Shrink.unused then
                 Next_Free := I;
               else
                 --  Next free node from Pc is I.
@@ -634,11 +633,11 @@ package body UnZip.Decompress is
             end if;
           end loop;
 
-          if Pc /= -1 then
+          if Pc /= Shrink.unused then
             --  Last (old or new) free node points to the first "never used".
             Previous_Code (Pc) := -(Actual_Max_Code + 1);
           end if;
-          if Next_Free = -1 then
+          if Next_Free = Shrink.unused then
             --  Unlikely but possible case:
             --     - no previously free or leaf node found, or
             --     - table clearing is ordered when the table is still empty.
@@ -654,12 +653,15 @@ package body UnZip.Decompress is
           Candidate : constant Integer := Next_Free;
         begin
           if Candidate > Max_Code then
+
             --  This case is supported by PKZip's LZW variant.
             --  Table clearing is done only on a special command.
             if some_trace then
-              Ada.Text_IO.Put ("[Table is full]");
+              Ada.Text_IO.Put ("[Attempt_Table_Increase: table is full]");
             end if;
+
           else
+
             if Candidate not in Previous_Code'Range then
               raise Zip.Archive_corrupted with "Wrong LZW (Shrink) index";
             end if;
@@ -669,6 +671,7 @@ package body UnZip.Decompress is
             --  Next node in free list
             Previous_Code (Candidate)  := Last_Incode;
             Stored_Literal (Candidate) := Last_Outcode;
+
           end if;
         end Attempt_Table_Increase;
 
@@ -676,13 +679,6 @@ package body UnZip.Decompress is
         New_Code  : Integer;  --  Save new normal code read
         Stack     : Zip.Byte_Buffer (0 .. Max_Stack);  --  Stack for output
         Stack_Ptr : Integer := Max_Stack;
-
-        --  PKZip's Shrink is a variant of the LZW algorithm in that the
-        --  compressor controls the code increase and the table clearing.
-        --  See appnote.txt, section 5.1.
-        Special_Code : constant := 256;
-        Code_for_increasing_code_size : constant := 1;
-        Code_for_clearing_table       : constant := 2;
 
         procedure Read_Code is
           pragma Inline (Read_Code);
@@ -707,8 +703,8 @@ package body UnZip.Decompress is
           return;  --  compression of a 0-file with Shrink.pas
         end if;
 
-        Next_Free := First_Entry;
-        Actual_Max_Code := First_Entry - 1;
+        Next_Free := Shrink.first_entry;
+        Actual_Max_Code := Shrink.first_entry - 1;
         Write_Ptr := 0;
 
         Read_Code;
@@ -723,10 +719,13 @@ package body UnZip.Decompress is
         Main_Unshrink_Loop :
         while S > 0 and then not Zip_EOF loop
           Read_Code;
-          if Incode = Special_Code then  --  Code = 256
+          if Incode = Shrink.special_code then  --  Code = 256
+
             Read_Code;
+
             case Incode is
-              when Code_for_increasing_code_size =>
+
+              when Shrink.code_for_increasing_code_size =>
                 Code_Size := Code_Size + 1;
                 if some_trace then
                   Ada.Text_IO.Put (
@@ -734,24 +733,36 @@ package body UnZip.Decompress is
                     " bits @ pos" & Zip.Zip_64_Data_Size_Type'Image (UnZ_Glob.uncompsize - S) & ']'
                   );
                 end if;
-                if Code_Size > Maximum_Code_Size then
+                if Code_Size > Shrink.maximum_code_bit_size then
                   raise Zip.Archive_corrupted with "Wrong LZW (Shrink) code size";
                 end if;
-              when Code_for_clearing_table =>
+
+              when Shrink.code_for_clearing_table =>
                 Clear_Leaf_Nodes;
+
               when others =>
                 raise Zip.Archive_corrupted with
                   "Wrong LZW (Shrink) special code" & Integer'Image (Incode);
+
             end case;
-          else  --  Normal code (either a literal (< 256), or a tree node (> 256))
+
+          else
+            --  Normal code (either a literal (< 256), or a tree node (> 256))
+
             New_Code := Incode;
-            if Incode < 256 then          --  Literal (simple character)
+            if Incode < 256 then
+              --  Literal (simple character)
+
               Last_Outcode :=  Zip.Byte (Incode);
               UD_Write_Byte (Last_Outcode);
               S := S - 1;
-            else  --  Tree node (code > 256)
+
+            else
+              --  Tree node (code > 256)
+
               if Previous_Code (Incode) < 0 then
                 --  First node is orphan (parent is a free node).
+
                 if full_trace then
                   Ada.Text_IO.Put ("[ Node from stream is orphan ]");
                 end if;
@@ -798,6 +809,7 @@ package body UnZip.Decompress is
             end if;
             Attempt_Table_Increase;
             Last_Incode := New_Code;
+
           end if;
         end loop Main_Unshrink_Loop;
 
@@ -1593,7 +1605,7 @@ package body UnZip.Decompress is
               (0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2,
                3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0, invalid, invalid);
 
-      --  Copy offsets for distance codes 0..29 (30..31: deflate_e)
+      --  Copy offsets for distance codes 0..29 (30..31: deflate_64)
 
       copy_offset_distance : constant Length_array (0 .. 31) :=
             (1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
@@ -1606,7 +1618,7 @@ package body UnZip.Decompress is
             (0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6,
              7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14);
 
-      max_dist : Integer := 29;  --  changed to 31 for deflate_e
+      max_dist : Integer := 29;  --  changed to 31 for deflate_64
 
       length_list_for_fixed_block_literals : constant Length_array (0 .. 287) :=
           (0 .. 143 => 8, 144 .. 255 => 9, 256 .. 279 => 7, 280 .. 287 => 8);
@@ -1845,7 +1857,7 @@ package body UnZip.Decompress is
         is_last_block : Boolean;
         blocks, blocks_fix, blocks_dyn : Long_Integer := 0;
       begin
-        if deflate_e_mode then
+        if deflate_64_mode then
           copy_lengths_literal (28) := 3;  --  instead of 258
           extra_bits_literal (28) := 16;   --  instead of 0
           max_dist := 31;
@@ -1927,6 +1939,35 @@ package body UnZip.Decompress is
           raise Zip.Archive_corrupted with
             "LZMA error: " & Exception_Name (E) & " - " & Exception_Message (E);
       end LZMA_Decode;
+
+      --------[ Method: PPMd ]--------
+
+      procedure PPMd_Decode is
+        model : PPMd8.Model;
+        procedure Decode_Stream is
+          new PPMd8.Decoding (UnZ_IO.Read_Byte_Decrypted, Write_Single_Byte);
+        header, order, memory, restoration : Natural;
+      begin
+        header := Natural (UnZ_IO.Read_Byte_Decrypted);
+        header := header + 256 * Natural (UnZ_IO.Read_Byte_Decrypted);
+        order       := header mod 16 + 1;
+        memory      := (header / 16) mod 256 + 1;
+        restoration := header / 4096;
+        if order < 2 or else restoration > 1 then
+          raise UnZip.Unsupported_method with "PPMd: unsupported parameters";
+        end if;
+        PPMd8.Create (model, order, memory, PPMd8.Restoration_Method'Val (restoration));
+        Decode_Stream (model);
+        PPMd8.Destroy (model);
+        UnZ_IO.Flush (UnZ_Glob.slide_index);
+      exception
+        when E : PPMd8.PPMd_Error =>
+          PPMd8.Destroy (model);
+          raise Zip.Archive_corrupted with "PPMd error: " & Exception_Message (E);
+        when others =>
+          PPMd8.Destroy (model);
+          raise;
+      end PPMd_Decode;
 
     end UnZ_Meth;
 
@@ -2016,15 +2057,16 @@ package body UnZip.Decompress is
     begin
       case format is
         when store          => Copy_stored;
-        when shrink         => Unshrink;
+        when shrink_fmt     => Unshrink;
         when Reduce_Format  => Unreduce (1 + Reduce_Format'Pos (format) - Reduce_Format'Pos (reduce_1));
         when implode        =>
           UnZ_Meth.Explode (explode_literal_tree, explode_slide_8KB_LZMA_EOS);
-        when deflate | deflate_e =>
-          UnZ_Meth.deflate_e_mode := format = deflate_e;
+        when deflate | deflate_64 =>
+          UnZ_Meth.deflate_64_mode := format = deflate_64;
           UnZ_Meth.Inflate;
-        when Zip.bzip2_meth => UnZ_Meth.Bunzip2;
-        when Zip.lzma_meth  => UnZ_Meth.LZMA_Decode;
+        when Zip.bzip2_fmt  => UnZ_Meth.Bunzip2;
+        when Zip.lzma_fmt  => UnZ_Meth.LZMA_Decode;
+        when Zip.ppmd      => UnZ_Meth.PPMd_Decode;
         when others =>
           raise Unsupported_method with
             "Format/method " & Image (format) &

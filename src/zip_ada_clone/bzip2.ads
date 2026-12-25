@@ -1,7 +1,7 @@
 --  BZip2
 ---------
 --
---  Pure Ada 95+ code, 100% portable: OS-, CPU- and compiler- independent.
+--  Pure Ada 2012+ code, 100% portable: OS-, CPU- and compiler- independent.
 --
 --  bzip2 compresses files using the Burrows-Wheeler block-sorting text
 --  compression algorithm, and Huffman coding. Compression is generally
@@ -14,6 +14,9 @@
 --
 --  Documentation pointers:
 --
+--    BZip2 unofficial format specification (2016)
+--      https://github.com/dsnet/compress/blob/master/doc/bzip2-format.pdf
+--
 --    Burrows-Wheeler transform
 --      https://en.wikipedia.org/wiki/Burrows%E2%80%93Wheeler_transform
 --
@@ -22,7 +25,7 @@
 --
 --  Legal licensing note:
 --
---  Copyright (c) 2018 .. 2024 Gautier de Montmollin (maintainer of the Ada version)
+--  Copyright (c) 2018 .. 2025 Gautier de Montmollin
 --  SWITZERLAND
 --
 --  Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -92,8 +95,10 @@ private
   --         "data integrity (CRC) error in data"
   --    for all kinds of data errors, most of them unrelated to CRC checks!
 
-  --  Each group of data comprises 50 symbols and can use one of up
+  --  Each "group" of data comprises 50 symbols and can use one of up
   --  to 6 different entropy coders (for BZip2: Huffman tables).
+  --  NB: the use of the word "group" stems from the original bzip2 code and
+  --  has nothing to do with algebraic groups.
 
   min_entropy_coders : constant := 2;    --  Magic number found in a check in decompress.c ...
   max_entropy_coders : constant := 6;    --  BZ_N_GROUPS (this name is very confusing!)

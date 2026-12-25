@@ -1,6 +1,6 @@
 --  Legal licensing note:
 
---  Copyright (c) 2007 .. 2024 Gautier de Montmollin
+--  Copyright (c) 2007 .. 2026 Gautier de Montmollin
 --  SWITZERLAND
 
 --  Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -25,11 +25,12 @@
 --  http://www.opensource.org/licenses/mit-license.php
 
 with Zip.Create,
-     Zip.Compress.Shrink,
+     Zip.Compress.Shrink_E,
      Zip.Compress.Reduce,
      Zip.Compress.Deflate,
      Zip.Compress.BZip2_E,
-     Zip.Compress.LZMA_E;
+     Zip.Compress.LZMA_E,
+    Zip.Compress.PPMd_E;
 
 with Ada.Characters.Handling,
      Ada.Numerics.Discrete_Random,
@@ -118,16 +119,16 @@ package body Zip.Compress is
           (input_size_known and then counted = input_size))
         then
           if input_size_known then
-            feedback (
-              percents_done =>
-                Natural ((100.0 * Float (counted)) / Float (input_size)),
-              entry_skipped => False,
-              user_abort    => user_aborting);
+            feedback
+              (percents_done =>
+                 Natural ((100.0 * Float (counted)) / Float (input_size)),
+               entry_skipped => False,
+               user_abort    => user_aborting);
           else
-            feedback (
-              percents_done => 0,
-              entry_skipped => False,
-              user_abort    => user_aborting);
+            feedback
+              (percents_done => 0,
+               entry_skipped => False,
+               user_abort    => user_aborting);
           end if;
           first_feedback := False;
           if user_aborting then
@@ -178,8 +179,8 @@ package body Zip.Compress is
         when Store =>
           Store_data (do_write => True);
 
-        when Shrink =>
-          Zip.Compress.Shrink
+        when Shrink_1 =>
+          Zip.Compress.Shrink_E
             (input, output, input_size_known, input_size, feedback,
              CRC, encrypt_pack, output_size, compression_ok);
           zip_type := Compression_format_code.shrink_code;
@@ -214,6 +215,13 @@ package body Zip.Compress is
              actual_method,
              CRC, encrypt_pack, output_size, compression_ok);
           zip_type := Compression_format_code.lzma_code;
+
+        when PPMd_Method =>
+          Zip.Compress.PPMd_E
+            (input, output, input_size_known, input_size, feedback,
+             actual_method,
+             CRC, encrypt_pack, output_size, compression_ok);
+          zip_type := Compression_format_code.ppmd_code;
       end case;
       CRC := Final (CRC);
       --
@@ -241,7 +249,6 @@ package body Zip.Compress is
     end Compress_data_single_method;
 
     fast_presel_threshold : constant := 10_000;
-    bzip2_threshold       : constant := 15_000;
 
     fast_presel : constant Boolean :=
       method = Preselection_1 or (input_size_known and then input_size < fast_presel_threshold);
@@ -261,31 +268,37 @@ package body Zip.Compress is
 
   begin
     case method is
-      --
+
       when Single_Method =>
+
         Compress_data_single_method (method);
-      --
+
       when Preselection_Method =>
+
         case content_hint is
-          when neutral | text_data =>
+
+          when neutral =>
+
             if input_size_known and then input_size < 9_000 then
-              Compress_data_single_method (Deflate_3);  --  Deflate
+              Compress_data_single_method (Deflate_3);
             elsif fast_presel then
               --  See: Optimum, LZ77 sheet in za_work.xls
               --       or l2_vs_l3.xls with a larger data set.
-              Compress_data_single_method (LZMA_2);                 --  LZMA with IZ_10 match finder
+              Compress_data_single_method (LZMA_2);
             else
-              Compress_data_single_method (LZMA_3);                 --  LZMA with BT4 match finder
+              Compress_data_single_method (LZMA_3);
             end if;
 
           when ARW_RW2 | ORF_CR2 | MP3 | MP4 | JPEG | PGM | PPM | PNG | WAV | AU =>
+
             if input_size_known and then input_size < 2_250 then
-              Compress_data_single_method (Deflate_3);  --  Deflate
+              Compress_data_single_method (Deflate_3);
             else
               Compress_data_single_method (data_type_to_LZMA_method (content_hint));
             end if;
 
           when GIF =>
+
             if input_size_known and then input_size < 350 then
               Compress_data_single_method (Deflate_1);
             else
@@ -293,37 +306,28 @@ package body Zip.Compress is
             end if;
 
           when Zip_in_Zip =>
+
             if input_size_known and then input_size < 1_000 then
-              Compress_data_single_method (Deflate_3);  --  Deflate
+              Compress_data_single_method (Deflate_3);
             elsif fast_presel then
               Compress_data_single_method (LZMA_2_for_Zip_in_Zip);
             else
               Compress_data_single_method (LZMA_3_for_Zip_in_Zip);
             end if;
 
-          when source_code =>
-            if input_size_known and then input_size < 8_000 then
-              Compress_data_single_method (Deflate_3);  --  Deflate
-            elsif fast_presel then
-              Compress_data_single_method (LZMA_2_for_Source);
-            elsif input_size_known and then input_size < bzip2_threshold then
-              Compress_data_single_method (LZMA_3_for_Source);
-            else
-              Compress_data_single_method (BZip2_Method'Last);
-            end if;
+          when source_code | data_as_text | text_or_formatted_text | dna =>
+            --  For DNA: LZMA when our LZMA will be better.
 
-          when text_formatted_text_or_dna =>
-            if input_size_known and then input_size < 9_000 then
+            if input_size_known and then input_size < 65 then
               Compress_data_single_method (Deflate_3);
             elsif fast_presel then
-              Compress_data_single_method (LZMA_2);
-            elsif input_size_known and then input_size < bzip2_threshold then
-              Compress_data_single_method (LZMA_3);
+              Compress_data_single_method (PPMd_2);
             else
-              Compress_data_single_method (BZip2_Method'Last);
+              Compress_data_single_method (PPMd_3);
             end if;
 
         end case;
+
     end case;
   end Compress_Data;
 
@@ -342,31 +346,35 @@ package body Zip.Compress is
         return JPEG;
       end if;
       if ext in
-        "A"    | "ADA"  | "ADS" | "ADB" |     --  Ada
+        "A"    | "ADA"  | "ADS" | "ADB" |                 --  Ada
         "PRC"  | "PKG"  | "HAC" | "GPR" |
-        "F"    | "FOR"  |                     --  Fortran
-        "C"    | "H"    | "CPP" | "HPP" |     --  C/C++
-        "DEF"  | "ASM"  |                     --  Assembler
+        "F"    | "FOR"  |                                 --  Fortran
+        "C"    | "H"    | "CPP" | "HPP" |                 --  C/C++
+        "DEF"  | "ASM"  |                                 --  Assembler
         "JAVA" | "CS"   |
-        "PAS"  | "INC"  | "LPR" | "PP" |      --  Pascal
-        "M"    |                              --  Matlab
-        "M4"   | "MAK"  | "IN"  |             --  Macro assembler
-        "SH"   | "BAT"  | "CMD" |             --  Operating System Script
-        "PO"   |                              --  GNU PO
+        "INC"  | "LFM" | "LPR" | "LRS" | "PAS"  | "PP" |  --  Pascal, Lazarus
+        "M"    |                                          --  Matlab, Octave
+        "M4"   | "MAK"  | "IN"  |                         --  Macro assembler
+        "SH"   | "BAT"  | "CMD" |                         --  Operating System Script
+        "PO"   |                                          --  GNU PO
+        "PY"   |                                          --  Python
         "XML"  | "XSL"  |
         "SGML" |
-        "AUP"  |                              --  Audacity project (XML)
+        "AUP"  |                                          --  Audacity project (XML)
         "HTM"  | "HTML" |
         "JS"   | "LSP"  | "SCM" |
         "SQL"  | "PDB"  | "PL"
       then
         return source_code;
       end if;
-      if ext in "CFG" | "INI" | "CSV" | "SVG" | "JSON" then
-        return text_data;
+      if ext in "CFG" | "INI" | "LOG" | "CSV" | "SVG" | "JSON" then
+        return data_as_text;
       end if;
-      if ext in "TXT" | "RTF" | "HTM" | "HTML" | "GB" | "FASTA" then
-        return text_formatted_text_or_dna;
+      if ext in "TXT" | "RTF" | "HTM" | "HTML" then
+        return text_or_formatted_text;
+      end if;
+      if ext in "DNA" | "EMBL" | "FASTA" | "GB" then
+        return dna;
       end if;
       --  Zip archives happen to be zipped...
       if ext in

@@ -1,6 +1,6 @@
 --  Legal licensing note:
 
---  Copyright (c) 1999 .. 2023 Gautier de Montmollin
+--  Copyright (c) 1999 .. 2026 Gautier de Montmollin
 --  SWITZERLAND
 
 --  Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -56,7 +56,7 @@ package body Zip is
     --  Translated by (New) P2Ada v. 15-Nov-2006
 
     procedure Tree_to_vine (root : p_Dir_node; size : out Integer)
-      --  transform the tree with pseudo-root
+      --  Transform the tree with pseudo-root
       --   "root^" into a vine with pseudo-root
       --   node "root^", and store the number of
       --   nodes in "size"
@@ -84,7 +84,7 @@ package body Zip is
     end Tree_to_vine;
 
     procedure Vine_to_tree (root : p_Dir_node; size_given : Integer) is
-      --  convert the vine with "size" nodes and pseudo-root
+      --  Convert the vine with "size" nodes and pseudo-root
       --  node "root^" into a balanced tree
       leaf_count : Integer;
       size : Integer := size_given;
@@ -117,7 +117,7 @@ package body Zip is
         return n mod x;
       end Remove_leading_binary_1;
 
-    begin --  Vine_to_tree
+    begin  --  Vine_to_tree
       leaf_count := Remove_leading_binary_1 (size + 1);
       Compression (root, leaf_count);  --  create deepest leaves
       --  use Perfect_leaves instead for a perfectly balanced tree
@@ -172,31 +172,30 @@ package body Zip is
   -- Load Zip_info from a stream containing the .zip archive --
   -------------------------------------------------------------
 
-  procedure Load (
-    info            :    out Zip_info;
-    from            : in out Zip_Streams.Root_Zipstream_Type'Class;
-    case_sensitive  : in     Boolean := False;
-    duplicate_names : in     Duplicate_name_policy := error_on_duplicate
-  )
+  procedure Load
+    (info            :    out Zip_Info;
+     from            : in out Zip_Streams.Root_Zipstream_Type'Class;
+     case_sensitive  : in     Boolean := False;
+     duplicate_names : in     Duplicate_name_policy := error_on_duplicate)
   is
-    procedure Insert (
-      dico_name        : String; -- UPPER if case-insensitive search
-      file_name        : String;
-      file_index       : Zip_Streams.ZS_Index_Type;
-      comp_size,
-      uncomp_size      : Zip_64_Data_Size_Type;
-      crc_32           : Unsigned_32;
-      date_time        : Time;
-      method           : PKZip_method;
-      name_encoding    : Zip_Name_Encoding;
-      read_only        : Boolean;
-      encrypted_2_x    : Boolean;
-      root_node        : in out p_Dir_node
-      )
+    procedure Insert
+      (dico_name        : String; -- UPPER if case-insensitive search
+       file_name        : String;
+       file_index       : Zip_Streams.ZS_Index_Type;
+       comp_size,
+       uncomp_size      : Zip_64_Data_Size_Type;
+       crc_32           : Unsigned_32;
+       date_time        : Time;
+       method           : PKZip_Format;
+       name_encoding    : Zip_Name_Encoding;
+       read_only        : Boolean;
+       encrypted_2_x    : Boolean;
+       root_node        : in out p_Dir_node)
     is
       procedure Insert_into_tree (node : in out p_Dir_node) is
       begin
         if node = null then
+
           node := new Dir_node'
             ((name_len          => file_name'Length,
                left              => null,
@@ -212,9 +211,8 @@ package body Zip is
                name_encoding     => name_encoding,
                read_only         => read_only,
                encrypted_2_x     => encrypted_2_x,
-               user_code         => 0
-               )
-            );
+               user_code         => 0));
+
         elsif dico_name > node.dico_name then
           Insert_into_tree (node.right);
         elsif dico_name < node.dico_name then
@@ -259,10 +257,9 @@ package body Zip is
     main_comment := new String (1 .. Integer (the_end.main_comment_length));
     String'Read (from'Access, main_comment.all);
     --  Process central directory:
-    Zip_Streams.Set_Index (
-      from,
-      Zip_Streams.ZS_Index_Type (1 + the_end.central_dir_offset) + the_end.offset_shifting
-    );
+    Zip_Streams.Set_Index
+      (from,
+       Zip_Streams.ZS_Index_Type (1 + the_end.central_dir_offset) + the_end.offset_shifting);
 
     for i in 1 .. the_end.total_entries loop
       Zip.Headers.Read_and_Check (from, header);
@@ -281,12 +278,14 @@ package body Zip is
              header.short_info.dd.compressed_size,
              header.local_header_offset);
         end if;
+
         --  Skip extra field and entry comment.
         from.Set_Index
           (mem +
            Zip_Streams.ZS_Size_Type
              (header.short_info.extra_field_length +
               header.comment_length));
+
         --  Now the whole i_th central directory entry is behind
         Insert (dico_name   => Normalize (this_name, case_sensitive),
                 file_name   => Normalize (this_name, True),
@@ -296,14 +295,15 @@ package body Zip is
                 uncomp_size => header.short_info.dd.uncompressed_size,
                 crc_32      => header.short_info.dd.crc_32,
                 date_time   => header.short_info.file_timedate,
-                method      => Method_from_Code (header.short_info.zip_type),
+                method      => Format_from_Code (header.short_info.zip_type),
                 name_encoding =>
-                  boolean_to_encoding (
-                   (header.short_info.bit_flag and
-                    Zip.Headers.Language_Encoding_Flag_Bit) /= 0),
-                read_only   => header.made_by_version / 256 = 0 and -- DOS-like
+                  boolean_to_encoding
+                    ((header.short_info.bit_flag and
+                      Zip.Headers.Language_Encoding_Flag_Bit) /= 0),
+                read_only   => header.made_by_version / 256 = 0 and  --  DOS-like
                                (header.external_attributes and 1) = 1,
-                encrypted_2_x => (header.short_info.bit_flag and Zip.Headers.Encryption_Flag_Bit) /= 0,
+                encrypted_2_x =>
+                  (header.short_info.bit_flag and Zip.Headers.Encryption_Flag_Bit) /= 0,
                 root_node     => p);
         --  Since the files are usually well ordered, the tree as inserted
         --  is very unbalanced; we need to rebalance it from time to time
@@ -315,6 +315,7 @@ package body Zip is
         end if;
       end;
     end loop;
+
     Binary_tree_rebalancing.Rebalance (p);
     info.loaded             := True;
     info.case_sensitive     := case_sensitive;
@@ -336,12 +337,11 @@ package body Zip is
   -- Load Zip_info from a file containing the .zip archive --
   -----------------------------------------------------------
 
-  procedure Load (
-    info            : out Zip_info;
-    from            : in  String;  --  Zip file name
-    case_sensitive  : in  Boolean := False;
-    duplicate_names : in  Duplicate_name_policy := error_on_duplicate
-  )
+  procedure Load
+    (info            : out Zip_Info;
+     from            : in  String;  --  Zip file name
+     case_sensitive  : in  Boolean := False;
+     duplicate_names : in  Duplicate_name_policy := error_on_duplicate)
   is
     my_stream : aliased Zip_Streams.File_Zipstream;
   begin
@@ -353,12 +353,11 @@ package body Zip is
         raise Archive_open_error with "Archive: [" & from & ']';
     end;
     --  Call the stream version of Load(...)
-    Load (
-      info,
-      my_stream,
-      case_sensitive,
-      duplicate_names
-    );
+    Load
+      (info,
+       my_stream,
+       case_sensitive,
+       duplicate_names);
     my_stream.Close;
     Dispose (info.zip_file_name);
     info.zip_file_name := new String'(from);
@@ -371,12 +370,12 @@ package body Zip is
       raise;
   end Load;
 
-  function Is_loaded (info : in Zip_info) return Boolean is
+  function Is_loaded (info : in Zip_Info) return Boolean is
   begin
     return info.loaded;
   end Is_loaded;
 
-  function Zip_Name (info : in Zip_info) return String is
+  function Zip_Name (info : in Zip_Info) return String is
   begin
     if not info.loaded then
       raise Forgot_to_load_zip_info;
@@ -384,7 +383,7 @@ package body Zip is
     return info.zip_file_name.all;
   end Zip_Name;
 
-  function Zip_Comment (info : in Zip_info) return String is
+  function Zip_Comment (info : in Zip_Info) return String is
   begin
     if not info.loaded then
       raise Forgot_to_load_zip_info;
@@ -392,7 +391,7 @@ package body Zip is
     return info.zip_file_comment.all;
   end Zip_Comment;
 
-  function Zip_Stream (info : in Zip_info) return Zip_Streams.Zipstream_Class_Access
+  function Zip_Stream (info : in Zip_Info) return Zip_Streams.Zipstream_Class_Access
   is
   begin
     if not info.loaded then
@@ -401,7 +400,7 @@ package body Zip is
     return info.zip_input_stream;
   end Zip_Stream;
 
-  function Entries (info : in Zip_info) return Natural is
+  function Entries (info : in Zip_Info) return Natural is
   begin
     return info.total_entries;
   end Entries;
@@ -410,7 +409,7 @@ package body Zip is
   -- Delete --
   ------------
 
-  procedure Delete (info : in out Zip_info) is
+  procedure Delete (info : in out Zip_Info) is
 
     procedure Delete (p : in out p_Dir_node) is
     begin
@@ -435,9 +434,9 @@ package body Zip is
   generic
     with procedure Action_private (dn : in out Dir_node);
     --  Dir_node is private: only known to us, contents subject to change
-  procedure Traverse_private (z : Zip_info);
+  procedure Traverse_private (z : Zip_Info);
 
-  procedure Traverse_private (z : Zip_info) is
+  procedure Traverse_private (z : Zip_Info) is
 
     procedure Traverse_tree (p : p_Dir_node) is
     begin
@@ -456,18 +455,18 @@ package body Zip is
   --  Public versions  --
   -----------------------
 
-  procedure Traverse (z : Zip_info) is
-    procedure My_Action_private (dn : in out Dir_node) is
-    pragma Inline (My_Action_private);
+  procedure Traverse (z : Zip_Info) is
+    procedure My_Action_Private (dn : in out Dir_node) is
+    pragma Inline (My_Action_Private);
     begin
       Action (dn.file_name);
-    end My_Action_private;
-    procedure My_Traverse_private is new Traverse_private (My_Action_private);
+    end My_Action_Private;
+    procedure My_Traverse_Private is new Traverse_private (My_Action_Private);
   begin
-    My_Traverse_private (z);
+    My_Traverse_Private (z);
   end Traverse;
 
-  procedure Traverse_Unicode (z : Zip_info) is
+  procedure Traverse_Unicode (z : Zip_Info) is
     procedure My_Action_private (dn : in out Dir_node) is
     pragma Inline (My_Action_private);
     begin
@@ -478,31 +477,32 @@ package body Zip is
     My_Traverse_private (z);
   end Traverse_Unicode;
 
-  procedure Traverse_verbose (z : Zip_info) is
-    procedure My_Action_private (dn : in out Dir_node) is
-    pragma Inline (My_Action_private);
+  procedure Traverse_Verbose (z : Zip_Info) is
+    procedure My_Action_Private (dn : in out Dir_node) is
+    pragma Inline (My_Action_Private);
     begin
-      Action (
-        dn.file_name,
-        dn.file_index,
-        dn.comp_size,
-        dn.uncomp_size,
-        dn.crc_32,
-        dn.date_time,
-        dn.method,
-        dn.name_encoding,
-        dn.read_only,
-        dn.encrypted_2_x,
-        dn.user_code
-      );
-    end My_Action_private;
-    procedure My_Traverse_private is new Traverse_private (My_Action_private);
+      Action
+        (dn.file_name,
+         dn.file_index,
+         dn.comp_size,
+         dn.uncomp_size,
+         dn.crc_32,
+         dn.date_time,
+         dn.method,
+         dn.name_encoding,
+         dn.read_only,
+         dn.encrypted_2_x,
+         dn.user_code);
+    end My_Action_Private;
+
+    procedure My_Traverse_Private is new Traverse_private (My_Action_Private);
+
   begin
-    My_Traverse_private (z);
-  end Traverse_verbose;
+    My_Traverse_Private (z);
+  end Traverse_Verbose;
 
   procedure Tree_Stat
-    (z         : in     Zip_info;
+    (z         : in     Zip_Info;
      total     :    out Natural;
      max_depth :    out Natural;
      avg_depth :    out Float)
@@ -544,10 +544,9 @@ package body Zip is
   --  "   4)  The entries in the central directory may not necessarily
   --          be in the same order that files appear in the zipfile.    "
 
-  procedure Find_first_Offset (
-    file           : in out Zip_Streams.Root_Zipstream_Type'Class;
-    file_index     :    out Zip_Streams.ZS_Index_Type
-  )
+  procedure Find_first_Offset
+    (file           : in out Zip_Streams.Root_Zipstream_Type'Class;
+     file_index     :    out Zip_Streams.ZS_Index_Type)
   is
     the_end    : Zip.Headers.End_of_Central_Dir;
     header     : Zip.Headers.Central_File_Header;
@@ -605,15 +604,14 @@ package body Zip is
   --  Internal: find offset of a zipped file by reading sequentially the
   --  central directory :-(
 
-  procedure Find_Offset (
-    file           : in out Zip_Streams.Root_Zipstream_Type'Class;
-    name           : in     String;
-    case_sensitive : in     Boolean;
-    file_index     :    out Zip_Streams.ZS_Index_Type;
-    comp_size      :    out Zip_64_Data_Size_Type;
-    uncomp_size    :    out Zip_64_Data_Size_Type;
-    crc_32         :    out Interfaces.Unsigned_32
-  )
+  procedure Find_Offset
+    (file           : in out Zip_Streams.Root_Zipstream_Type'Class;
+     name           : in     String;
+     case_sensitive : in     Boolean;
+     file_index     :    out Zip_Streams.ZS_Index_Type;
+     comp_size      :    out Zip_64_Data_Size_Type;
+     uncomp_size    :    out Zip_64_Data_Size_Type;
+     crc_32         :    out Interfaces.Unsigned_32)
   is
     the_end : Zip.Headers.End_of_Central_Dir;
     header  : Zip.Headers.Central_File_Header;
@@ -667,7 +665,7 @@ package body Zip is
   --  Internal: find offset of a zipped file using the zip_info tree 8-)
 
   procedure Find_Offset
-    (info           : in     Zip_info;
+    (info           : in     Zip_Info;
      name           : in     String;
      name_encoding  :    out Zip_Name_Encoding;
      file_index     :    out Zip_Streams.ZS_Index_Type;
@@ -699,7 +697,7 @@ package body Zip is
   end Find_Offset;
 
   procedure Find_Offset_without_Directory
-    (info           : in     Zip_info;
+    (info           : in     Zip_Info;
      name           : in     String;
      name_encoding  :    out Zip_Name_Encoding;
      file_index     :    out Zip_Streams.ZS_Index_Type;
@@ -707,7 +705,7 @@ package body Zip is
      uncomp_size    :    out Zip_64_Data_Size_Type;
      crc_32         :    out Interfaces.Unsigned_32)
   is
-    function Trash_dir (n : String) return String is
+    function Discard_Path (n : String) return String is
       idx : Integer := n'First - 1;
     begin
       for i in n'Range loop
@@ -717,29 +715,28 @@ package body Zip is
       end loop;
       --  idx points on the index just before the interesting part
       return Normalize (n (idx + 1 .. n'Last), info.case_sensitive);
-    end Trash_dir;
+    end Discard_Path;
 
-    simple_name : constant String := Trash_dir (name);
+    simple_name : constant String := Discard_Path (name);
 
     Found : exception;
 
-    procedure Check_entry (
-      entry_name          : String; -- 'name' is compressed entry's name
-      entry_index         : Zip_Streams.ZS_Index_Type;
-      entry_comp_size     : Zip_64_Data_Size_Type;
-      entry_uncomp_size   : Zip_64_Data_Size_Type;
-      entry_crc_32        : Interfaces.Unsigned_32;
-      date_time           : Time;
-      method              : PKZip_method;
-      entry_name_encoding : Zip_Name_Encoding;
-      read_only           : Boolean;
-      encrypted_2_x       : Boolean; -- PKZip 2.x encryption
-      entry_user_code     : in out Integer
-    )
+    procedure Check_Entry
+      (entry_name          : in     String;  --  'name' is compressed entry's name
+       entry_index         : in     Zip_Streams.ZS_Index_Type;
+       entry_comp_size     : in     Zip_64_Data_Size_Type;
+       entry_uncomp_size   : in     Zip_64_Data_Size_Type;
+       entry_crc_32        : in     Interfaces.Unsigned_32;
+       date_time           : in     Time;
+       method              : in     PKZip_Format;
+       entry_name_encoding : in     Zip_Name_Encoding;
+       read_only           : in     Boolean;
+       encrypted_2_x       : in     Boolean;  --  PKZip 2.x encryption
+       entry_user_code     : in out Integer)
     is
     pragma Unreferenced (date_time, method, read_only, encrypted_2_x, entry_user_code);
     begin
-      if Trash_dir (entry_name) = simple_name then
+      if Discard_Path (entry_name) = simple_name then
         name_encoding := entry_name_encoding;
         file_index    := entry_index;
         comp_size     := entry_comp_size;
@@ -747,10 +744,10 @@ package body Zip is
         crc_32        := entry_crc_32;
         raise Found;
       end if;
-    end Check_entry;
-    --
-    procedure Search is new Traverse_verbose (Check_entry);
-    --
+    end Check_Entry;
+
+    procedure Search is new Traverse_Verbose (Check_Entry);
+
   begin
     begin
       Search (info);
@@ -761,7 +758,7 @@ package body Zip is
     raise Entry_name_not_found with "Archive: [" & info.zip_file_name.all & "], entry: [" & name & ']';
   end Find_Offset_without_Directory;
 
-  function Exists (info : Zip_info; name : String) return Boolean
+  function Exists (info : Zip_Info; name : String) return Boolean
   is
     aux : p_Dir_node := info.dir_binary_tree;
     up_name : constant String := Normalize (name, info.case_sensitive);
@@ -781,7 +778,7 @@ package body Zip is
     return False;
   end Exists;
 
-  procedure Set_User_Code (info : Zip_info; name : String; code : Integer) is
+  procedure Set_User_Code (info : Zip_Info; name : String; code : Integer) is
     aux : p_Dir_node := info.dir_binary_tree;
     up_name : constant String := Normalize (name, info.case_sensitive);
   begin
@@ -801,7 +798,7 @@ package body Zip is
     raise Entry_name_not_found with "Archive: [" & info.zip_file_name.all & "], entry: [" & name & ']';
   end Set_User_Code;
 
-  function User_Code (info : Zip_info; name : String) return Integer
+  function User_Code (info : Zip_Info; name : String) return Integer
   is
     aux : p_Dir_node := info.dir_binary_tree;
     up_name : constant String := Normalize (name, info.case_sensitive);
@@ -823,7 +820,7 @@ package body Zip is
   end User_Code;
 
   procedure Get_Sizes
-    (info           : in     Zip_info;
+    (info           : in     Zip_Info;
      name           : in     String;
      comp_size      :    out Zip_64_Data_Size_Type;
      uncomp_size    :    out Zip_64_Data_Size_Type)
@@ -872,10 +869,9 @@ package body Zip is
       else
         actually_read :=
           Integer'Min (buffer'Length, Integer (Size (file) - Index (file) + 1));
-        Byte_Buffer'Read (
-          Stream (file),
-          buffer (buffer'First .. buffer'First + actually_read - 1)
-        );
+        Byte_Buffer'Read
+          (Stream (file),
+           buffer (buffer'First .. buffer'First + actually_read - 1));
       end if;
     end if;
   end Block_Read;
@@ -900,10 +896,9 @@ package body Zip is
       else
         actually_read :=
           Integer'Min (buffer'Length, Integer (stream.Size - stream.Index + 1));
-        Byte_Buffer'Read (
-          stream'Access,
-          buffer (buffer'First .. buffer'First + actually_read - 1)
-        );
+        Byte_Buffer'Read
+          (stream'Access,
+           buffer (buffer'First .. buffer'First + actually_read - 1));
       end if;
     end if;
   end Block_Read;
@@ -937,11 +932,14 @@ package body Zip is
     end if;
   end Block_Write;
 
-  function Image (m : PKZip_method) return String is
+  function Supported_for_Decompression (f : PKZip_Format) return Boolean is
+  (f in store | shrink_fmt | Reduce_Format | implode | deflate | deflate_64 | bzip2_fmt | lzma_fmt | ppmd);
+
+  function Image (m : PKZip_Format) return String is
   begin
     case m is
       when store       => return "Store";
-      when shrink      => return "Shrink";
+      when shrink_fmt  => return "Shrink";
       when reduce_1    => return "Reduce 1";
       when reduce_2    => return "Reduce 2";
       when reduce_3    => return "Reduce 3";
@@ -949,9 +947,9 @@ package body Zip is
       when implode     => return "Implode";
       when tokenize    => return "Tokenize";
       when deflate     => return "Deflate";
-      when deflate_e   => return "Deflate64";
-      when bzip2_meth       => return "BZip2";
-      when lzma_meth   => return "LZMA";
+      when deflate_64  => return "Deflate64";
+      when bzip2_fmt   => return "BZip2";
+      when lzma_fmt    => return "LZMA";
       when zstandard   => return "Zstandard";
       when mp3_recomp  => return "MP3 recompression";
       when xz_recomp   => return "XZ recompression";
@@ -962,14 +960,14 @@ package body Zip is
     end case;
   end Image;
 
-  function Method_from_Code (x : Natural) return PKZip_method is
+  function Format_from_Code (x : Natural) return PKZip_Format is
     --  An enumeration clause might be more elegant instead of this function,
     --  but would need curiously an Unchecked_Conversion... (RM 13.4)
     use Compression_format_code;
   begin
     case x is
       when store_code      => return store;
-      when shrink_code     => return shrink;
+      when shrink_code     => return shrink_fmt;
       when reduce_code     => return reduce_1;
       when reduce_code + 1 => return reduce_2;
       when reduce_code + 2 => return reduce_3;
@@ -977,9 +975,9 @@ package body Zip is
       when implode_code    => return implode;
       when tokenize_code   => return tokenize;
       when deflate_code    => return deflate;
-      when deflate_e_code  => return deflate_e;
-      when bzip2_code      => return bzip2_meth;
-      when lzma_code       => return lzma_meth;
+      when deflate_64_code => return deflate_64;
+      when bzip2_code      => return bzip2_fmt;
+      when lzma_code       => return lzma_fmt;
       when zstandard_code  => return zstandard;
       when mp3_code        => return mp3_recomp;
       when xz_code         => return xz_recomp;
@@ -988,12 +986,12 @@ package body Zip is
       when ppmd_code       => return ppmd;
       when others          => return unknown;
     end case;
-  end Method_from_Code;
+  end Format_from_Code;
 
-  function Method_from_Code (x : Interfaces.Unsigned_16) return PKZip_method is
+  function Format_from_Code (x : Interfaces.Unsigned_16) return PKZip_Format is
   begin
-    return Method_from_Code (Natural (x));
-  end Method_from_Code;
+    return Format_from_Code (Natural (x));
+  end Format_from_Code;
 
   --  Copy a chunk from a stream into another one, using a temporary buffer
   procedure Copy_Chunk
@@ -1010,11 +1008,10 @@ package body Zip is
     remains := bytes;
     while remains > 0 loop
       if Feedback /= null then
-        Feedback (
-          100 - Integer (100.0 * Float (remains) / Float (bytes)),
-          False,
-          user_abort
-        );
+        Feedback
+          (100 - Integer (100.0 * Float (remains) / Float (bytes)),
+           False,
+           user_abort);
         --  !! do something if user_abort = True !!
       end if;
       Zip.Block_Read (from, buf (1 .. Integer'Min (remains, buf'Last)), actually_read);
@@ -1118,7 +1115,7 @@ package body Zip is
     return str (Index (str, "#") + 1 .. 11);
   end Hexadecimal;
 
-  overriding procedure Adjust (info : in out Zip_info) is
+  overriding procedure Adjust (info : in out Zip_Info) is
 
     function Tree_Clone (p : in p_Dir_node) return p_Dir_node is
       q : p_Dir_node;
@@ -1139,7 +1136,7 @@ package body Zip is
     info.zip_file_comment := new String'(info.zip_file_comment.all);
   end Adjust;
 
-  overriding procedure Finalize (info : in out Zip_info) is
+  overriding procedure Finalize (info : in out Zip_Info) is
   begin
     Delete (info);
   end Finalize;
